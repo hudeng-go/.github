@@ -371,21 +371,39 @@ jobs:
               pull_number: context.issue.number,
             })
 
+            // A rebase merge keeps the history linear, but GitHub rejects it with
+            // 405 "This branch can't be rebased" when the PR branch contains merge
+            // commits or conflicts with the base branch (e.g. a sync PR merging
+            // master into a release branch). Fall back to a merge commit then.
+            let mergeMethod = 'rebase'
+            try {
+              await github.rest.pulls.merge({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: context.issue.number,
+                merge_method: mergeMethod
+              })
+            } catch (error) {
+              if (error.status !== 405 || !/can't be rebased/i.test(error.message || '')) {
+                throw error
+              }
+              mergeMethod = 'merge'
+              await github.rest.pulls.merge({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: context.issue.number,
+                merge_method: mergeMethod
+              })
+            }
+
             if( pull.data.mergeable_state != "clean" ){
               await github.rest.issues.createComment({
                 issue_number: context.issue.number,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                body: `This pr force merged! (status: ${pull.data.mergeable_state})`
+                body: `This pr force merged! (status: ${pull.data.mergeable_state}, merge_method: ${mergeMethod})`
               })
             }
-
-            await github.rest.pulls.merge({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number,
-              merge_method: 'rebase'
-            });
 
   pr-info:
     runs-on: ubuntu-latest
